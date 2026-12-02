@@ -57,3 +57,11 @@ Back to the AR0234: `bash ~/booth/oak/oak_setup.sh --back`, then power off, plug
 - **No video in QGC**: laptop IP changed → re-run step 4 with the new IP; firewall rule; QGC URL 0.0.0.0:5600.
 - **Camera busy**: only one program may own the OAK (stop manual `preview.py` runs).
 - **Pi resets / throttles**: supply + fan (get_throttled above).
+
+## Depth badge: VALIDATED only after a passing tape check (optional)
+`patch_depth_badge.py` lets the tracker's STEREO DEPTH badge read **VALIDATED ±N cm**, but only when
+`hosts/pi5/demo/depth_validation.json` exists for the camera's current calibration id **and** the reading
+is inside the tape-checked range. Otherwise it stays UNVALIDATED (unchanged behaviour).
+`make_depth_validation.py` writes that file only if a held-out `bench/oak_tape.py` validation set passes
+your tolerance (chosen before measuring). `--remove` deletes it. `patch_depth_badge.py ROOT --revert` undoes the patch.
+Tested on a copy: existing view tests 39/39 pass; pass/fail/other-calibration/out-of-range cases checked.
