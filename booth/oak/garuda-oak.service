@@ -1,0 +1,14 @@
+[Unit]
+Description=Garuda OAK-D Pro camera owner (RGB + host stereo, port 8096)
+After=network.target
+
+[Service]
+User=garuda
+WorkingDirectory=/home/garuda/chennai-oak
+# oak_setup.sh adds:  --video-codec h265 --video-host <laptop-IP> --video-port 5600   (H.265 to QGC)
+ExecStart=/home/garuda/.venvs/oak-bringup-3.12.1/bin/python -u /home/garuda/chennai-oak/hosts/pi5/oak/preview.py --port 8096 --host-stereo --map-on-demand --map-interval-ms 500
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

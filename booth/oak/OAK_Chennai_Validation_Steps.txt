@@ -1,0 +1,167 @@
+OAK-D PRO VALIDATION - FINAL ORDER: TRACKING -> CALIBRATION -> VIO  (kit v2026.11.26-oak.3)
+=========================================================================================
+[Win] = Windows PowerShell (GarudaBench, VPN OFF)  [Pi] = ssh garuda@10.43.0.1  [Ubu] = Ubuntu laptop
+Write PASS/FAIL for every [ ]. Keep all outputs and screenshots.
+
+HAVE READY: 27 W Pi supply, FAN on the Pi, OAK + USB 3 cable (blue port), Ubuntu laptop with internet,
+internet for the Pi once (Ethernet or phone USB tethering), A4 printer at 100 %, flat board, ruler, tape,
+Downloads\oak_offline\ (kit zip + depthai wheel), textured well-lit room.
+
+-------------------------------------------------------------------------------
+STEP 1 - INSTALL ON THE PI (30 min)
+-------------------------------------------------------------------------------
+1.1 [Pi]  cp ~/booth/garuda-mono.env ~/booth/garuda-mono.env.ar0234 ; cat ~/booth/garuda-mono.env
+    [ ] screenshot of http://10.43.0.1:8098/demo with a detection (AR0234 baseline)
+1.2 [Win] cd $HOME\Downloads\oak_offline
+          scp chennai-oak-v2026.11.26-oak.3.zip wheels\depthai-3.12.1-*.whl garuda@10.43.0.1:~
+1.3 [Pi]  cd ~ && unzip -q chennai-oak-v2026.11.26-oak.3.zip && cd ~/chennai-oak
+          sha256sum -c SHA256SUMS | grep -v ': OK$'; echo CHECK_DONE
+    [ ] only CHECK_DONE printed
+1.4 [Pi]  python3 -m venv --system-site-packages ~/.venvs/oak-bringup-3.12.1
+          ~/.venvs/oak-bringup-3.12.1/bin/pip install --no-index ~/depthai-3.12.1-*.whl
+          ~/.venvs/oak-bringup-3.12.1/bin/python -c 'import cv2, depthai, numpy; print("depthai", depthai.__version__)'
+    [ ] depthai 3.12.1
+1.5 Plug the OAK into a BLUE USB port.  [Pi]  lsusb | grep -i -E "03e7|movidius|luxonis" ; lsusb -t
+    [ ] OAK listed, 5000M
+1.6 [Pi]  sudo groupadd -f garuda
+          sudo install -m 0644 ~/chennai-oak/hosts/pi5/oak/80-garuda-oak.rules /etc/udev/rules.d/80-garuda-oak.rules
+          sudo usermod -aG garuda "$(id -un)"
+          sudo udevadm control --reload-rules
+    Replug the OAK, log out, log in.  id -nG
+    [ ] contains garuda
+
+-------------------------------------------------------------------------------
+STEP 2 - NORMAL TRACKING WITH THE OAK (30 min)
+-------------------------------------------------------------------------------
+2.1 [Pi] window 1 (leave running):
+          sudo systemctl stop garuda-mono
+          cd ~/chennai-oak
+          ~/.venvs/oak-bringup-3.12.1/bin/python hosts/pi5/oak/preview.py --port 8096 --host-stereo --map-on-demand --map-interval-ms 500
+    [ ] http://10.43.0.1:8096/ shows a live moving OAK picture
+2.2 [Pi] window 2:
+          sed -i 's/^GARUDA_MONO_CAM=.*/GARUDA_MONO_CAM=oak/; s/^GARUDA_MONO_OAK_BOX=.*/GARUDA_MONO_OAK_BOX=1/; s/^GARUDA_MONO_OAK_PAIR=.*/GARUDA_MONO_OAK_PAIR=0/; s/^GARUDA_MONO_SKIP_DEPTH=.*/GARUDA_MONO_SKIP_DEPTH=1/' ~/booth/garuda-mono.env
+          sudo systemctl start garuda-mono
+          sleep 20; tail -15 ~/mono.log
+    http://10.43.0.1:8098/demo :
+    [ ] source = OAK RGB, boxes on people/objects, "Depth map" button present
+    [ ] boxes follow a moving object
+    [ ] cover the colour lens 3 s -> detection comes back
+    [ ] click a person -> SELECTED, depth shown -> screenshot
+2.3 (optional) H.265 to Ubuntu:
+    [Ubu] sudo apt install zenity python3-numpy python3-opencv gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-x
+    [Ubu] gst-launch-1.0 -v udpsrc port=5600 caps='application/x-rtp,media=video,encoding-name=H265,payload=96,clock-rate=90000' ! rtpjitterbuffer ! rtph265depay ! h265parse ! avdec_h265 ! videoconvert ! autovideosink sync=false
+    [Pi] window 1: Ctrl+C, then same preview command + --video-codec h265 --video-host <UBUNTU-IP> --video-port 5600
+    [ ] moving video window on Ubuntu
+
+-------------------------------------------------------------------------------
+STEP 3 - DEPTH CHECK (OAK distance vs tape) (45 min)
+-------------------------------------------------------------------------------
+3.1 Print hosts/pi5/demo/chennai/oak-targets-a4.pdf at 100 %; both scale bars must measure 100 mm.
+    Mount sheet 1 flat on a board; measure the square pitch (mm).
+3.2 Open http://10.43.0.1:8099/camera
+    (if absent: [Pi] window 3: cd ~/chennai-oak && ~/.venvs/oak-bringup-3.12.1/bin/python hosts/pi5/oak_calibration.py)
+3.3 Follow hosts/pi5/demo/chennai/OPERATOR.md: "Depth at measured distances", pitch in mm,
+    >=3 placements near/middle/far with tape readings (m), then >=3 separate validation placements, Export ZIP.
+    [ ] ZIP opens; write down depth-minus-tape differences
+3.4 Stop the tracker test: [Pi] window 1 Ctrl+C ; window 2:  sudo systemctl stop garuda-mono
+
+-------------------------------------------------------------------------------
+STEP 4 - PREPARE THE UBUNTU LAPTOP (30 min)
+-------------------------------------------------------------------------------
+4.1 [Ubu] copy chennai-oak-v2026.11.26-oak.3.zip to ~/oak (USB stick or scp) ; cd ~/oak && unzip -q chennai-oak-*.zip
+    sudo apt install zenity python3-numpy python3-opencv     (if not done in 2.3)
+4.2 Download from https://gitlab.com/VladyslavUsenko/basalt/-/releases/0.1.7 into ~/Downloads:
+    basalt-0.1.7-x86_64-unknown-linux-gnu.tar.gz  and  basalt-0.1.7-x86_64-unknown-linux-gnu.tar.gz.sha256
+    [Ubu] cd ~/Downloads && name=basalt-0.1.7-x86_64-unknown-linux-gnu.tar.gz
+          printf '%s  %s\n' "$(awk '{print $1}' "$name.sha256")" "$name" | sha256sum -c - && mkdir -p ~/oak-tools/basalt-0.1.7 && tar xzf "$name" -C ~/oak-tools/basalt-0.1.7
+    [ ] OK
+4.3 [Ubu] cd ~/oak/chennai-oak && python3 oak-workstation.py     [ ] the launcher window opens (then close it)
+
+-------------------------------------------------------------------------------
+STEP 5 - START THE BASALT BUILD ON THE PI (runs ~75 min while you do Step 6)
+-------------------------------------------------------------------------------
+5.1 Internet for the Pi (SSH stays on WiFi). Unplug the FC Ethernet, plug a cable with internet:
+    [Pi]  sudo nmcli con add type ethernet ifname eth0 con-name eth-dhcp ipv4.method auto connection.autoconnect no
+          sudo nmcli con up eth-dhcp
+          ping -c 3 8.8.8.8 && curl -sI https://gitlab.com | head -1
+    (or: Android phone on USB with "USB tethering" ON)
+    [ ] ping replies + HTTP line
+5.2 [Pi] (fan ON)  tmux new -s build
+          cd ~/chennai-oak && bash hosts/pi5/vio/build_basalt.sh
+    Ctrl+B then D to leave it running. Check later: tmux attach -t build
+    If it prints an "apt install ..." line: run it, then run build_basalt.sh again.
+    [ ] BUILD_OK
+
+-------------------------------------------------------------------------------
+STEP 6 - CAMERA + IMU CALIBRATION (1.5-2 h)
+-------------------------------------------------------------------------------
+NOTE: do the two RECORDINGS (6.2 + 6.3) BEFORE starting the Basalt build (Step 5.2) - the build loads the Pi
+CPU and could make the recordings drop frames. Order: 6.1 -> 6.2 -> 6.3 -> then start 5.2 -> then 6.4 + 6.5 on Ubuntu
+while the Pi builds. Recording needs the OAK free (no preview running).
+6.1 Print hosts/pi5/demo/chennai/oak-aprilgrid-a4.pdf at 100 %, glue flat on a stiff board.
+    Measure: tag edge ____ mm  gap ____ mm  scale bar ____ mm
+6.2 [Pi] (new SSH window)  cd ~/chennai-oak && bash record-handheld camera-grid 90
+    Board fixed; move the CAMERA so the grid fills different areas of BOTH images, near/far/tilted, pause at each view.
+    [ ] note the printed folder path: ______________________
+6.3 [Pi]  bash record-handheld imu-grid 90
+    Board fixed and visible; ROTATE the camera about all 3 axes, plus some translation.
+    [ ] note the printed folder path: ______________________
+6.4 [Ubu] mkdir -p ~/oak-recordings
+          scp -r garuda@10.43.0.1:<camera-grid-path> ~/oak-recordings/
+          scp -r garuda@10.43.0.1:<imu-grid-path> ~/oak-recordings/
+6.5 [Ubu] cd ~/oak/chennai-oak && python3 oak-workstation.py
+    "Fit stereo cameras" -> board sizes in mm -> check detections + residuals -> save in Basalt, close its window
+    "Fit camera and IMU" -> imu-grid take + saved stereo result -> note IMU noise source -> check pose + time offset -> save
+    [ ] low residuals, sensible time offset; folders named with the OAK serial: ______________
+
+-------------------------------------------------------------------------------
+STEP 7 - BACK TO NORMAL NETWORK (after BUILD_OK)
+-------------------------------------------------------------------------------
+7.1 [Pi]  sudo nmcli con down eth-dhcp ; sudo nmcli con up eth-link      (plug the FC Ethernet back)
+
+-------------------------------------------------------------------------------
+STEP 8 - LIVE VIO WITH YOUR CALIBRATION (20 min)
+-------------------------------------------------------------------------------
+8.1 [Ubu] scp -r <camera-IMU-fit-folder> garuda@10.43.0.1:~/oak-calib/
+8.2 [Pi]  ls ~/oak-calib/*/calibration.json          (note the full path)
+8.3 OAK on a steady surface facing a textured area; no preview running.
+    [Pi]  cd ~/chennai-oak
+          run_id=walk-cal-$(date +%Y%m%d-%H%M%S)
+          GARUDA_VIO_CONFIG=oak-shipped GARUDA_VIO_CALIB=<full-path-to>/calibration.json bash hosts/pi5/vio/vio-session.sh live 60 "$run_id"
+    Wait a few s, walk slowly away and back, return to the start, keep still at the end.
+          python3 -m json.tool "$HOME/garuda-vio/runs/$run_id/summary.json"
+          head -5 "$HOME/garuda-vio/runs/$run_id/trajectory.txt"
+    [ ] mode: camera, stopped_by: time, exit 0, temperature < 80 C
+    [ ] write: median latency ___ ms  p95 ___ ms  dropped frames ___  max temp ___ C   (Hailo-15 baseline)
+8.4 [Ubu] scp -r garuda@10.43.0.1:garuda-vio/runs/<run_id> ~/oak-recordings/
+          python3 oak-workstation.py -> "View a Pi VIO path" -> that folder
+    [ ] path plotted
+
+-------------------------------------------------------------------------------
+STEP 9 - MEASURED WALKS + SCORE (1 h)
+-------------------------------------------------------------------------------
+9.1 Mark A, M, B on the floor in a line. Tape:  A-M = ____ m   M-B = ____ m
+9.2 [Pi]  cd ~/chennai-oak && bash record-handheld validation 90      (do it TWICE)
+    Walk A -> M -> B -> M -> A; at each of the 5 stops set the OAK down, same direction, several seconds.
+    Take 1 stop times: ______________   Take 2 stop times: ______________
+9.3 [Ubu] copy both takes; for each: "Replay a measured calibration and build a map" -> "Score a measured walk"
+    [ ] stops match your notes; distances close to the tape (write the differences)
+
+-------------------------------------------------------------------------------
+STEP 10 - RESULTS + RETURN TO THE BOOTH SETUP
+-------------------------------------------------------------------------------
+10.1 Send Bhanu one folder: tracker revision (booth-working 16d8d3a), OAK serial, kit tag, screenshots (1.1, 2.2),
+     H.265 result, depth ZIP + board sizes, calibration folders, VIO summary.json + notes, validation scores +
+     stop times, ALL failed takes + operator.log, vcgencmd get_throttled (must be 0x0).
+10.2 Back to the AR0234:
+     [Pi] cp ~/booth/garuda-mono.env.ar0234 ~/booth/garuda-mono.env ; sudo shutdown now
+     plug the AR0234 back ONLY with power off -> power on -> /demo works as in 1.1
+
+IF SOMETHING FAILS
+- OAK missing / 480M: other blue port, other USB 3 cable, 27 W supply
+- permission denied: Step 1.6 again, replug, log out/in
+- camera busy: only ONE program may own the OAK (Ctrl+C previews; sudo systemctl stop garuda-mono)
+- /demo no picture in OAK mode: Step 2.1 preview must run first; tail -30 ~/mono.log
+- VIO stops early: heat -> fan, repeat with a new run name
+- Basalt build error: copy the last 30 lines
+Send the failing output + step number.
